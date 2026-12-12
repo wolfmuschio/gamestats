@@ -12,22 +12,22 @@ Read [SECURITY-DESIGN.md](SECURITY-DESIGN.md) before changing code; every change
   (portrait) and 2560x1440.
 - Start the published app through `explorer.exe`, not from a shell, so it outlives the session.
 
-## Keep it publishable
+## It's public
 
-The repository is private for now, but it may become public. Everything committed must be fine
-to publish as it is, history included.
+This repository is public: every commit is published the moment it's pushed, and can't be
+taken back. Check each change against the list below before committing, and push only when the
+owner says so.
 
 - **No personal details:** no real names (the one exception: the owner's name on the LICENSE
-  copyright line and as commit author in the public repository), email addresses, usernames,
-  home paths (write paths
-  as `%LOCALAPPDATA%` or relative), hardware serials, or which games the owner plays.
+  copyright line and as commit author), email addresses, usernames, home paths (write paths as
+  `%LOCALAPPDATA%` or relative), hardware serials, or which games the owner plays.
 - **No links to the owner's other projects.** Don't name or describe them, in code, docs,
   comments or commit messages. A feature that reads another program's status file stays generic
   (a configurable path and format).
-- **Commits use the GitHub noreply address** (set in this repo's local git config), never a
-  real email.
-- **Play history and settings live in `data/`**, which is never committed. Test data is made
-  up.
-- **Licence:** MIT (chosen by the owner). The LICENSE file is added with the public-release prep.
-- Before going public: re-read the full history for the above, run a secret scanner, and get the
-  owner's explicit yes at the time.
+- **Commits use the GitHub noreply address** set in this repo's local git config, never a real
+  email, and keep the `Co-Authored-By: Claude` line.
+- **Play history and settings live in `app\data\`**, which is never committed. Test data and
+  screenshots use made-up data (`--preview`).
+- **No secrets, ever.** GitHub's secret scanning is on, but don't rely on it.
+- **Licence:** MIT. Third-party code stays out of the repository (see README, "Third-party
+  software").
