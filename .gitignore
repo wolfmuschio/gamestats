@@ -1,0 +1,23 @@
+# DENY BY DEFAULT. Everything is ignored unless re-included below, so recorded history,
+# build output or a stray personal file can never be committed by accident. To add something,
+# add a "!" line here on purpose, and check "git status" before committing.
+#
+# Never re-include: data/ (play history), bin/ and obj/ (build output), tools/ (downloaded
+# third-party binaries such as PresentMon), any *.local.* file.
+
+/*
+
+!/.gitignore
+!/.gitattributes
+!/LICENSE
+!/*.md
+
+!/src/
+!/docs/
+!/scripts/
+
+# Build output anywhere under src/
+bin/
+obj/
+*.user
+*.local.*
