@@ -82,6 +82,11 @@ internal static class Preview
         Save(idle, width, height, Path.Combine(folder, "compare.png"), new ViewState(Page.Compare));
         Save(idle, width, height, Path.Combine(folder, "compare-fps.png"), new ViewState(Page.Compare, Measure: Measure.Fps));
         Save(idle, height, width, Path.Combine(folder, "compare-landscape.png"), new ViewState(Page.Compare, Measure: Measure.Vram));
+        Save(idle with { Notice = "games.json couldn't be read, so your renames and hidden programs aren't applied. " +
+                                  "It was kept as games.json.bad: right-click, Open data folder." },
+            width, height, Path.Combine(folder, "idle-notice.png"));
+        Save(null, width, height, Path.Combine(folder, "start-failed.png"),
+            problem: "gamestats couldn't start, so no games will be detected. The reason is in errors.log: right-click, Open data folder.");
         SaveDialog(1f, Path.Combine(folder, "rename-100.png"));
         SaveDialog(2f, Path.Combine(folder, "rename-200.png"));
         foreach (int size in new[] { 16, 32, 256 })
@@ -89,7 +94,7 @@ internal static class Preview
             using var icon = AppIcon.Draw(size);
             icon.Save(Path.Combine(folder, $"icon-{size}.png"), ImageFormat.Png);
         }
-        Console.WriteLine($"Wrote 17 previews to {folder}");
+        Console.WriteLine($"Wrote 19 previews to {folder}");
         return 0;
     }
 
@@ -121,11 +126,11 @@ internal static class Preview
     /// <summary>A stand-in icon for one game; the others show letter tiles, as games without an icon do.</summary>
     private static readonly Bitmap SampleIcon = AppIcon.Draw(GameIcons.Size);
 
-    private static void Save(Snapshot s, int w, int h, string path, ViewState? view = null)
+    private static void Save(Snapshot? s, int w, int h, string path, ViewState? view = null, string? problem = null)
     {
         using var bmp = new Bitmap(w, h);
         using (var g = Graphics.FromImage(bmp))
-            MainForm.Render(g, new Size(w, h), s, view, key => key == "a" ? SampleIcon : null);
+            MainForm.Render(g, new Size(w, h), s, view, key => key == "a" ? SampleIcon : null, problem);
         bmp.Save(path, ImageFormat.Png);
     }
 }

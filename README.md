@@ -138,7 +138,16 @@ app closed):
 
 `always` is for a game that is played windowed or barely uses the GPU, so it is never missed.
 
+Paths need doubled backslashes, as above. If the file has a mistake that stops it being read,
+gamestats says so on its home page, carries on without your corrections, and keeps your file as
+`games.json.bad` so nothing is lost: fix the mistake there, save it as `games.json`, and start
+gamestats again.
+
 ## Checking a setup
+
+These print to the terminal they're typed in. gamestats is a window program, so the terminal
+doesn't wait for it: the output arrives just after the next prompt. To have PowerShell wait, add
+`| Out-Host` to the command.
 
 - `gamestats.exe --selftest` runs the built-in checks and prints the results.
 - `gamestats.exe --diagnose` prints what the app can see right now: GPU readings, the busiest 3D

@@ -45,6 +45,20 @@ internal static partial class Util
         }
     }
 
+    /// <summary>
+    /// A full path on one of this PC's own drives ("C:\…", fixed or removable). Network shares,
+    /// mapped network drives and device paths are refused, so that looking at a path read from a
+    /// launcher's files or the registry can never contact another computer (SECURITY-DESIGN.md 4, 5).
+    /// </summary>
+    public static bool IsLocalPath(string? path)
+    {
+        if (path is null || path.Length is < 3 or > 1024) return false;
+        if (!char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] is not ('\\' or '/')) return false;
+        if (path.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
+        try { return new DriveInfo(path[..1]).DriveType is DriveType.Fixed or DriveType.Removable; }
+        catch (ArgumentException) { return false; }
+    }
+
     /// <summary>Reads a small text file, or null if it is missing, unreadable or larger than the cap.</summary>
     public static string? ReadSmall(string path, long maxBytes = 1024 * 1024)
     {

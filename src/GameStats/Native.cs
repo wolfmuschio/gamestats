@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 // Every DllImport in this assembly loads from System32 only (SECURITY-DESIGN.md 3).
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -8,7 +9,7 @@ namespace GameStats;
 /// <summary>Windows calls. Other processes are opened with limited query rights only (SECURITY-DESIGN.md 1).</summary>
 internal static class Native
 {
-    public const uint LOAD_LIBRARY_SEARCH_DEFAULT_DIRS = 0x00001000;
+    public const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800;
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     public const uint SYNCHRONIZE = 0x00100000;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
@@ -45,8 +46,25 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageNameW(IntPtr process, uint flags, [Out] char[] buffer, ref uint size);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+
     [DllImport("kernel32.dll")]
     public static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachConsole(uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetStdHandle(int which);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetFileType(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -84,18 +102,44 @@ internal static class Native
         return new Foreground(pid, full);
     }
 
-    /// <summary>The exe path of a process, using limited query rights only. Null if Windows refuses.</summary>
-    public static string? GetExePath(uint pid)
+    /// <summary>
+    /// A process's exe path and the time it started, using limited query rights only. Either is
+    /// null if Windows refuses. A process id alone doesn't identify a process, because Windows
+    /// hands ids out again; the id and the start time together do.
+    /// </summary>
+    public static (string? Path, long? Started) GetProcessInfo(uint pid, bool wantPath = true)
     {
         IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-        if (h == IntPtr.Zero) return null;
+        if (h == IntPtr.Zero) return (null, null);
         try
         {
+            long? started = GetProcessTimes(h, out long creation, out _, out _, out _) ? creation : null;
+            if (!wantPath) return (null, started);
             var buf = new char[1024];
             uint size = (uint)buf.Length;
-            return QueryFullProcessImageNameW(h, 0, buf, ref size) ? new string(buf, 0, (int)size) : null;
+            return (QueryFullProcessImageNameW(h, 0, buf, ref size) ? new string(buf, 0, (int)size) : null, started);
         }
         finally { CloseHandle(h); }
+    }
+
+    /// <summary>
+    /// For the command-line modes. A Windows program has no console of its own, so typed into a
+    /// terminal it would print nothing: borrow the terminal's. Output that is already going to a
+    /// pipe or a file is left alone.
+    /// </summary>
+    public static void UseParentConsole()
+    {
+        IntPtr std = GetStdHandle(-11); // STD_OUTPUT_HANDLE
+        uint type = std == IntPtr.Zero || std == new IntPtr(-1) ? 0 : GetFileType(std);
+        if (type is 1 or 3) return; // FILE_TYPE_DISK, FILE_TYPE_PIPE: redirected
+        if (!AttachConsole(0xFFFFFFFF)) return; // ATTACH_PARENT_PROCESS: fails if there is no terminal
+        // GENERIC_WRITE, FILE_SHARE_WRITE, OPEN_EXISTING
+        SafeFileHandle console = CreateFileW("CONOUT$", 0x40000000, 2, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (console.IsInvalid) return;
+        var writer = new StreamWriter(new FileStream(console, FileAccess.Write), Console.OutputEncoding) { AutoFlush = true };
+        Console.SetOut(writer);
+        Console.SetError(writer);
+        writer.WriteLine(); // the terminal has already drawn its next prompt: start on a new line
     }
 
     public static (double TotalMb, double UsedMb) Ram()

@@ -35,8 +35,9 @@ stop and decide that on purpose, and record the decision here.
     hash and the Intel signature both check out. The app re-checks the hash before every run.
   - It runs only during a game session, for that game's process id, as the owner (never elevated),
     and is stopped with its own `--terminate_existing_session` so no trace session is left behind.
-- **Load system DLLs by full path** (e.g. `nvml.dll` from System32), and restrict the DLL search
-  path at startup, so a file planted next to the exe can't be loaded instead.
+- **Load system DLLs from System32 only** (e.g. `nvml.dll`). The DLL search path is limited to
+  System32 at startup, so a file planted next to the exe, in the current folder or on `PATH`
+  can't be loaded instead.
 
 ## 4. Untrusted input
 
@@ -45,6 +46,10 @@ or installer.
 
 - Treat them as text only, with a length limit.
 - Never launch, open, delete or write anything based on a path or value read from them.
+- **A folder named in them is looked at only if it's on one of this PC's own drives** (a drive
+  letter, fixed or removable). A network path or mapped network drive is ignored: checking it
+  would contact another computer, which rule 5 forbids. The same goes for reading an exe's
+  version information.
 - **Never record window titles.** They can hold browser tabs, chat messages or document names.
   History stores only the exe path, the game's name and the readings.
 - **Programs that weren't counted as games are not written down.** The "count a program as a
@@ -59,7 +64,9 @@ or installer.
 - **Xbox and Store manifests** (`MicrosoftGame.config`, `appxmanifest.xml`) are written by the
   game's installer, so they are untrusted input: parsed with DTDs prohibited and no external
   references, capped at 1 MB, and a logo path is used only if it's a PNG or JPEG inside the
-  manifest's own folder (no `..`, drive or network paths). Images over 8 MB aren't read.
+  manifest's own folder (no `..`, drive or network paths). The file's first bytes must be a
+  PNG's or a JPEG's, whatever it is called, before Windows' image reader sees it. Images over
+  8 MB aren't read.
 - **A session's samples file name comes from `sessions.jsonl`, which could be edited.** It is used
   only if it is a bare file name in the sessions folder; anything else is refused.
 
@@ -78,8 +85,17 @@ owner adds it; it needs admin).
 ## 7. Reliability while gaming
 
 - **Low overhead:** query NVML in-process; don't start a process per sample.
-- **Crash-safe:** samples are appended; summaries are written to a temporary file and renamed. A
-  crash or power cut loses at most a few seconds.
+- **Crash-safe:** samples and session summaries are appended a line at a time, and settings are
+  written to a temporary file and renamed. A line cut short by a crash or power cut is skipped,
+  the next one starts on a new line, and a session with no summary is rebuilt from its samples.
+  A crash or power cut loses at most a few seconds.
+- **One file's problem stays its own.** If a saved file can't be read at startup, the rest still
+  load, games are still detected, and the window says what happened. A `games.json` with a
+  mistake is kept as `games.json.bad`, never silently replaced.
+- **Session length is counted from the readings,** not from the clock at each end, so a
+  daylight-saving change or time spent asleep doesn't alter it.
+- **A process id alone doesn't identify a process,** because Windows reuses ids. A remembered id
+  is trusted only while the process's start time matches.
 - **One copy at a time** (a named mutex). On startup, stop any PresentMon trace session left over
   from a crash, since Windows has a limited number of trace slots.
 - **Bounded storage:** raw samples kept for a set period; session summaries kept.

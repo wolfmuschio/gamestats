@@ -122,13 +122,23 @@ internal static partial class StoreLogos
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>
+    /// True if the data starts as a PNG or JPEG does. The file's name isn't proof: Windows picks
+    /// its image reader from the data, and it has readers (metafiles, for one) that shouldn't be
+    /// given an installer's file.
+    /// </summary>
+    internal static bool IsPngOrJpeg(ReadOnlySpan<byte> data) =>
+        data.StartsWith<byte>([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) || data.StartsWith<byte>([0xFF, 0xD8, 0xFF]);
+
     private static Bitmap? Load(string dir, string relative, int size)
     {
         if (Resolve(dir, relative) is not string path) return null;
         try
         {
             if (new FileInfo(path).Length is 0 or > MaxImageBytes) return null;
-            using var ms = new MemoryStream(File.ReadAllBytes(path));
+            byte[] bytes = File.ReadAllBytes(path);
+            if (!IsPngOrJpeg(bytes)) return null;
+            using var ms = new MemoryStream(bytes);
             using var img = Image.FromStream(ms, useEmbeddedColorManagement: false, validateImageData: true);
             if (img.Width is < 16 or > 4096 || img.Height is < 16 or > 4096) return null;
             var bmp = new Bitmap(size, size);

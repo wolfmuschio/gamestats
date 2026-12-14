@@ -40,6 +40,34 @@ internal sealed class FrameCapture : IDisposable
     {
         _st = st;
         Status = Availability();
+        StopLeftoverTrace();
+    }
+
+    /// <summary>
+    /// If gamestats was killed during a session, PresentMon's trace session can be left running
+    /// with nothing reading it. End it at start-up (SECURITY-DESIGN.md 7). Like every run of
+    /// PresentMon: only if it's installed, permitted and matches its pinned hash.
+    /// </summary>
+    private void StopLeftoverTrace()
+    {
+        if (Status != FrameStatus.Ready || !HashMatches()) return;
+        try { EndTraceSession(); }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException) { _st.LogError(e); }
+    }
+
+    /// <summary>Asks PresentMon to end the trace session named "gamestats", if there is one.</summary>
+    private void EndTraceSession()
+    {
+        var psi = NewStartInfo();
+        foreach (string a in new[] { "--session_name", SessionName, "--terminate_existing_session" }) psi.ArgumentList.Add(a);
+        using var stopper = Process.Start(psi);
+        if (stopper is null) return;
+        // Its few lines of output are read and dropped, so it can never wait on a full pipe.
+        stopper.OutputDataReceived += (_, _) => { };
+        stopper.ErrorDataReceived += (_, _) => { };
+        stopper.BeginOutputReadLine();
+        stopper.BeginErrorReadLine();
+        stopper.WaitForExit(5000);
     }
 
     /// <summary>Re-checks whether frame rate can work (installed, permitted), when no capture is running.</summary>
@@ -169,14 +197,12 @@ internal sealed class FrameCapture : IDisposable
         {
             if (!_proc.HasExited)
             {
-                if (HashMatches())
+                if (HashMatches()) EndTraceSession();
+                if (!_proc.WaitForExit(5000))
                 {
-                    var psi = NewStartInfo();
-                    foreach (string a in new[] { "--session_name", SessionName, "--terminate_existing_session" }) psi.ArgumentList.Add(a);
-                    using var stopper = Process.Start(psi);
-                    stopper?.WaitForExit(5000);
+                    _proc.Kill();
+                    if (HashMatches()) EndTraceSession(); // a killed PresentMon leaves its trace session behind
                 }
-                if (!_proc.WaitForExit(5000)) _proc.Kill();
             }
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException) { _st.LogError(e); }

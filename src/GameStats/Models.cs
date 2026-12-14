@@ -71,7 +71,9 @@ internal sealed record Snapshot(
     IReadOnlyList<SessionSummary>? History = null,
     IReadOnlyList<GameRef>? Hidden = null,
     IReadOnlyList<GameRef>? Always = null,
-    IReadOnlyList<GameRef>? Candidates = null);
+    IReadOnlyList<GameRef>? Candidates = null,
+    double? SessionSeconds = null,
+    string? Notice = null);
 
 /// <summary>Frame rate status for the window: whether capture works, and the session's 1% low so far.</summary>
 internal sealed record FrameInfo(FrameStatus Status, double? OnePercentLow);
@@ -198,6 +200,12 @@ internal sealed class SessionStats
     private readonly Metric _gpu = new(), _temp = new(), _power = new(), _clock = new(), _vram = new(),
         _cpu = new(), _ram = new(), _g3d = new(), _fps = new();
 
+    /// <summary>Readings come once a second. A longer gap than this isn't play time: the PC slept, or the clock was changed.</summary>
+    private const double MaxGapSeconds = 30;
+
+    private DateTime? _first;
+    private double _between;
+
     public int Count { get; private set; }
     public DateTime? Last { get; private set; }
 
@@ -205,14 +213,31 @@ internal sealed class SessionStats
     {
         _gpu.Add(s.Gpu); _temp.Add(s.Temp); _power.Add(s.Power); _clock.Add(s.Clock);
         _vram.Add(s.VramMb); _cpu.Add(s.Cpu); _ram.Add(s.RamMb); _g3d.Add(s.Game3D); _fps.Add(s.Fps);
+        if (Last is DateTime previous) _between += Gap(previous, s.T);
+        else _first = s.T;
         Count++;
         Last = s.T;
+    }
+
+    /// <summary>
+    /// Seconds played between start and end: the gaps between readings, added up. Times are local
+    /// clock times, so "end minus start" would be an hour out across a daylight-saving change and
+    /// would count time the PC spent asleep. A gap that runs backwards or is too long counts as
+    /// one second (one reading).
+    /// </summary>
+    public double PlayedSeconds(DateTime start, DateTime end) =>
+        _first is DateTime first && Last is DateTime last ? Math.Round(Gap(start, first) + _between + Gap(last, end)) : 0;
+
+    private static double Gap(DateTime from, DateTime to)
+    {
+        double seconds = (to - from).TotalSeconds;
+        return seconds is >= 0 and <= MaxGapSeconds ? seconds : 1;
     }
 
     public SessionSummary ToSummary(SessionHeader h, DateTime end, string? file) => new()
     {
         Key = h.Key, Name = h.Name, Exe = h.Exe, Start = h.Start, End = end,
-        Seconds = Math.Max(0, Math.Round((end - h.Start).TotalSeconds)), Samples = Count,
+        Seconds = PlayedSeconds(h.Start, end), Samples = Count,
         GpuAvg = _gpu.Avg, GpuMax = _gpu.Max, TempAvg = _temp.Avg, TempMax = _temp.Max,
         PowerAvg = _power.Avg, PowerMax = _power.Max, ClockAvg = _clock.Avg, VramMaxMb = _vram.Max,
         CpuAvg = _cpu.Avg, CpuMax = _cpu.Max, RamMaxMb = _ram.Max, Game3dAvg = _g3d.Avg, FpsAvg = _fps.Avg, SamplesFile = file,

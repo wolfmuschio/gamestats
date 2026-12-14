@@ -23,6 +23,7 @@ internal sealed partial class MainForm
     private static void DrawHome(Graphics g, Snapshot s, ViewState v, RectangleF a, float u, RenderResult res)
     {
         float x = a.X, y = a.Y, w = a.Width;
+        if (s.Notice is string notice) y += Para(g, notice, u * 0.55f, Amber, x, y, w) + u * 0.6f;
         y += Line(g, "No game running", u * 1.2f, Fg, x, y, w, bold: true);
         y += Line(g, "Stats appear here on their own when a game starts.", u * 0.6f, Dim, x, y, w);
         if (s.Games.Count > 0)

@@ -56,9 +56,16 @@ internal sealed class GameWatcher : IDisposable
     private uint _sessionPid;
     private DateTime _cacheClearedAt = DateTime.Now;
 
-    private sealed record ProcInfo(string? Path, string Name);
+    private uint _lastForeground;
+    private string? _notice;
+
+    /// <summary>What a process id stood for when it was looked up. Started: when that process began, if Windows said.</summary>
+    private sealed record ProcInfo(string? Path, string Name, long? Started);
 
     public event Action<Snapshot>? Updated;
+
+    /// <summary>Raised once if the watcher can't start at all, with a line to show in the window.</summary>
+    public event Action<string>? Failed;
 
     public GameWatcher(Storage st) => _st = st;
 
@@ -125,12 +132,13 @@ internal sealed class GameWatcher : IDisposable
     {
         try
         {
-            _games = _st.LoadGames();
-            ApplySettings();
-            _summaries = _st.LoadSummaries();
-            _st.RecoverOrphans(_summaries);
-            _st.PruneSamples();
-            RebuildTotals();
+            // Each step on its own: one unreadable file mustn't stop games being detected.
+            Step(() => { _games = _st.LoadGames(); ApplySettings(); });
+            _notice = _st.GamesProblem ?? _notice;
+            // Without the list of saved sessions, recovery would add every one of them a second time.
+            if (Step(() => _summaries = _st.LoadSummaries())) Step(() => _st.RecoverOrphans(_summaries));
+            Step(_st.PruneSamples);
+            Step(RebuildTotals);
             _sampler = new Sampler();
             _frames = new FrameCapture(_st);
 
@@ -144,12 +152,32 @@ internal sealed class GameWatcher : IDisposable
                 _stop.Wait((int)Math.Clamp(1000 - spent, 50, 1000));
             }
         }
-        catch (Exception e) { _st.LogError(e); }
+        catch (Exception e)
+        {
+            _st.LogError(e);
+            Failed?.Invoke("gamestats couldn't start, so no games will be detected. The reason is in errors.log: right-click, Open data folder.");
+        }
         finally
         {
             try { EndSession(Util.Now()); } catch (Exception e) { _st.LogError(e); }
             _frames?.Dispose();
             _sampler?.Dispose();
+        }
+    }
+
+    /// <summary>One start-up step. If it fails, the reason is logged, the window says so, and the rest still run.</summary>
+    private bool Step(Action step)
+    {
+        try
+        {
+            step();
+            return true;
+        }
+        catch (Exception e)
+        {
+            _st.LogError(e);
+            _notice ??= "Some saved data couldn't be loaded. The reason is in errors.log: right-click, Open data folder.";
+            return false;
         }
     }
 
@@ -167,7 +195,7 @@ internal sealed class GameWatcher : IDisposable
             double share = 0;
             if (Native.GetForeground() is { } fg && fg.Pid != _selfPid)
             {
-                var info = Identify(fg.Pid);
+                var info = Identify(fg.Pid, verify: fg.Pid != _lastForeground);
                 string key = Key(info);
                 pid = fg.Pid;
                 full = fg.Fullscreen;
@@ -176,6 +204,7 @@ internal sealed class GameWatcher : IDisposable
                 share = gpu3D.GetValueOrDefault(fg.Pid);
                 if (!ignored && !always && (full || share >= 1)) NoteCandidate(key, info);
             }
+            _lastForeground = pid ?? 0;
             if (_detector.Update(pid, full, ignored, always, share) is uint start) StartSession(start, sample.Time);
             else if (DateTime.Now - _framesCheckedAt > TimeSpan.FromSeconds(10))
             {
@@ -196,7 +225,7 @@ internal sealed class GameWatcher : IDisposable
             _rec is not null, _rec?.Header.Name, _rec?.Header.Start, sample,
             _rec is not null ? _recent.ToArray() : [], _sampler.Info, _last, _totals, _usual, _rec?.Header.Key,
             new FrameInfo(_frames!.Status, _rec is not null ? _frames.Session.OnePercentLowFps : null),
-            _history, _hidden, _alwaysRefs, _candidateList));
+            _history, _hidden, _alwaysRefs, _candidateList, _rec?.Played(sample.Time), _notice));
     }
 
     /// <summary>
@@ -229,11 +258,17 @@ internal sealed class GameWatcher : IDisposable
 
     private void StartSession(uint pid, DateTime now)
     {
-        var info = Identify(pid);
+        var info = Identify(pid, verify: true);
         string key = Key(info);
         string name = _games.Names.TryGetValue(key, out var n) ? n : _namer.Name(info.Path, info.Name);
-        _watch = ProcessWatch.Open(pid, info.Name);
-        _rec = SessionRecorder.Begin(_st, key, name, info.Path, now);
+        var watch = ProcessWatch.Open(pid, info.Name);
+        try { _rec = SessionRecorder.Begin(_st, key, name, info.Path, now); }
+        catch
+        {
+            watch.Dispose(); // the readings file couldn't be created: don't keep the handle
+            throw;
+        }
+        _watch = watch;
         _sessionPid = pid;
         _recent.Clear();
 
@@ -271,12 +306,21 @@ internal sealed class GameWatcher : IDisposable
         _watch = null;
         _recent.Clear();
         _usual = null;
+        _lastForeground = 0;
         _detector.Reset();
     }
 
-    private ProcInfo Identify(uint pid)
+    /// <summary>
+    /// What a process id stands for, remembered so it isn't looked up every second. Windows hands
+    /// ids out again, so with <paramref name="verify"/> (a different window has come to the front,
+    /// or a session is about to start) a remembered answer is used only if the process that has
+    /// the id now started at the same moment.
+    /// </summary>
+    private ProcInfo Identify(uint pid, bool verify)
     {
-        if (_procCache.TryGetValue(pid, out var known)) return known;
+        if (_procCache.TryGetValue(pid, out var known) &&
+            (!verify || (known.Started is long started && Native.GetProcessInfo(pid, wantPath: false).Started == started)))
+            return known;
         string name = "unknown";
         try
         {
@@ -285,7 +329,8 @@ internal sealed class GameWatcher : IDisposable
         }
         catch (ArgumentException) { }
         catch (InvalidOperationException) { }
-        var info = new ProcInfo(Native.GetExePath(pid), name);
+        var (path, startedAt) = Native.GetProcessInfo(pid);
+        var info = new ProcInfo(path, name, startedAt);
         if (_procCache.Count > 512) _procCache.Clear();
         _procCache[pid] = info;
         return info;

@@ -5,8 +5,12 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // DLLs load only from the app folder and System32, never the current folder or PATH (SECURITY-DESIGN.md 3).
-        Native.SetDefaultDllDirectories(Native.LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        // DLLs asked for by name load from System32 only: never the app's folder, the current
+        // folder or PATH (SECURITY-DESIGN.md 3).
+        bool dllPathSet = Native.SetDefaultDllDirectories(Native.LOAD_LIBRARY_SEARCH_SYSTEM32);
+        int dllPathError = dllPathSet ? 0 : System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+
+        if (args.Any(a => a is "--selftest" or "--diagnose" or "--startup" or "--preview")) Native.UseParentConsole();
 
         string dataDir = ArgValue(args, "--data") ?? Path.Combine(AppContext.BaseDirectory, "data");
         if (args.Contains("--selftest")) return SelfTest.Run();
@@ -26,6 +30,8 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         var storage = new Storage(dataDir);
+        if (!dllPathSet)
+            storage.LogError(new System.ComponentModel.Win32Exception(dllPathError, "The DLL search path couldn't be limited to System32."));
         using var watcher = new GameWatcher(storage);
         Application.Run(new MainForm(watcher, storage));
         return 0;

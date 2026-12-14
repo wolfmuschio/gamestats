@@ -183,10 +183,39 @@ internal static class SelfTest
         var st = new SessionStats();
         st.Add(new SampleLine { T = DateTime.Today, Gpu = 50, Temp = null });
         st.Add(new SampleLine { T = DateTime.Today.AddSeconds(1), Gpu = 100, Temp = 70 });
-        var sum = st.ToSummary(new SessionHeader { Key = "k", Name = "n", Start = DateTime.Today }, DateTime.Today.AddSeconds(90), "f");
+        var sum = st.ToSummary(new SessionHeader { Key = "k", Name = "n", Start = DateTime.Today }, DateTime.Today.AddSeconds(3), "f");
         Check(sum.GpuAvg == 75 && sum.GpuMax == 100, "average and maximum");
         Check(sum.TempAvg == 70 && sum.TempMax == 70, "missing readings are skipped, not counted as zero");
-        Check(sum.Seconds == 90 && sum.Samples == 2, "duration and sample count");
+        Check(sum.Seconds == 3 && sum.Samples == 2, "duration and sample count");
+
+        // Session length is the readings' gaps added up, so a clock change or sleep doesn't distort it
+        DateTime before = new(2026, 10, 25, 1, 59, 0), after = before.AddSeconds(60).AddHours(-1);
+        var clocksBack = new SessionStats();
+        for (int i = 1; i <= 60; i++) clocksBack.Add(new SampleLine { T = before.AddSeconds(i) });
+        for (int i = 1; i <= 60; i++) clocksBack.Add(new SampleLine { T = after.AddSeconds(i) });
+        Check(clocksBack.PlayedSeconds(before, after.AddSeconds(60)) == 120, "a session across the clocks going back keeps its real length");
+        var clocksForward = new SessionStats();
+        for (int i = 1; i <= 60; i++) clocksForward.Add(new SampleLine { T = before.AddSeconds(i) });
+        for (int i = 1; i <= 60; i++) clocksForward.Add(new SampleLine { T = before.AddHours(1).AddSeconds(60 + i) });
+        Check(clocksForward.PlayedSeconds(before, before.AddHours(1).AddSeconds(120)) == 120, "a session across the clocks going forward doesn't gain an hour");
+        var slept = new SessionStats();
+        for (int i = 0; i < 10; i++) slept.Add(new SampleLine { T = before.AddSeconds(i) });
+        for (int i = 0; i < 10; i++) slept.Add(new SampleLine { T = before.AddHours(2).AddSeconds(i) });
+        Check(slept.PlayedSeconds(before, before.AddHours(2).AddSeconds(9)) == 19, "time the PC spent asleep isn't play time");
+
+        // Paths from launcher files and the registry: only this PC's own drives are ever looked at
+        string system = Environment.SystemDirectory;
+        Check(Util.IsLocalPath(system) && Util.IsLocalPath(system.Replace('\\', '/')), "a folder on this PC's own drive is local");
+        Check(!Util.IsLocalPath(@"\\server\share\steam") && !Util.IsLocalPath(@"\\?\UNC\server\share\steam") && !Util.IsLocalPath("//server/share") &&
+              !Util.IsLocalPath(@"\\.\C:\steam") && !Util.IsLocalPath("C:steam") && !Util.IsLocalPath("steam") && !Util.IsLocalPath(null),
+            "network, device and relative paths are never local");
+
+        // A logo's data must be PNG or JPEG, whatever the file is called
+        Check(StoreLogos.IsPngOrJpeg([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]) && StoreLogos.IsPngOrJpeg([0xFF, 0xD8, 0xFF, 0xE0]),
+            "PNG and JPEG data is recognised");
+        Check(!StoreLogos.IsPngOrJpeg([0x01, 0x00, 0x00, 0x00, 0x6C, 0x00, 0x00, 0x00]) && !StoreLogos.IsPngOrJpeg("BM6"u8) &&
+              !StoreLogos.IsPngOrJpeg("GIF89a"u8) && !StoreLogos.IsPngOrJpeg([]),
+            "other image data is refused, even in a file named .png");
 
         // Recording, and recovery after a crash
         string dir = Path.Combine(Path.GetTempPath(), "gamestats-selftest-" + Guid.NewGuid().ToString("N"));
@@ -230,6 +259,33 @@ internal static class SelfTest
             var back = storage.LoadGames();
             Check(back.Names[@"C:\GAMES\A\A.EXE"] == "Renamed A" && back.Ignore.Single() == @"c:\tools\thing.exe",
                 "games.json round trip, cleaned and lower-cased");
+
+            // games.json is edited by hand
+            string gamesFile = Path.Combine(dir, "games.json");
+            File.WriteAllText(gamesFile, """
+                {
+                  // my corrections
+                  "names":  { "c:\\games\\a\\a.exe": "Game A", "c:\\games\\b\\b.exe": null, },
+                  "ignore": null,
+                  "always": [ null, "C:\\Games\\C\\c.exe", ],
+                }
+                """);
+            var lenient = storage.LoadGames();
+            Check(storage.GamesProblem is null && lenient.Names.Count == 1 && lenient.Ignore.Count == 0 && lenient.Always.Single() == @"c:\games\c\c.exe",
+                "a hand-edited games.json may have comments, trailing commas and empty entries");
+            File.WriteAllText(gamesFile, """{ "ignore": [ "c:\games\x\x.exe" ] }"""); // single backslashes: not valid JSON
+            var broken = storage.LoadGames();
+            Check(storage.GamesProblem is not null && broken.Ignore.Count == 0 && File.ReadAllText(gamesFile + ".bad").Contains("x.exe"),
+                "a games.json with a mistake is kept as games.json.bad, and the window says so");
+            storage.SaveGames(broken);
+            Check(storage.LoadGames().Ignore.Count == 0 && storage.GamesProblem is null && File.Exists(gamesFile + ".bad"),
+                "the kept copy survives the next change made in the window");
+
+            // A summary line cut short by a power cut
+            int kept = storage.LoadSummaries().Count;
+            File.AppendAllText(Path.Combine(dir, "sessions.jsonl"), "{\"key\":\"c:\\\\games\\\\torn");
+            storage.AppendSummary(a!);
+            Check(storage.LoadSummaries().Count == kept + 1, "a summary cut short by a crash costs only its own line");
 
             Check(!storage.LoadSettings().MinimiseToTray, "minimise to taskbar by default");
             storage.SaveSettings(new AppSettings { MinimiseToTray = true });

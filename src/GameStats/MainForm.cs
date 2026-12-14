@@ -28,6 +28,7 @@ internal sealed partial class MainForm : Form
     private readonly ToolStripMenuItem _countMenu;
     private readonly ToolStripMenuItem _hiddenMenu;
     private Snapshot? _snap;
+    private string? _problem;
     private List<HitArea> _hits = [];
     private int _maxScroll;
     private ViewState _view = new();
@@ -114,6 +115,7 @@ internal sealed partial class MainForm : Form
         ContextMenuStrip = menu;
 
         _watcher.Updated += OnUpdated;
+        _watcher.Failed += OnFailed;
     }
 
     // ---- Lifecycle
@@ -134,6 +136,7 @@ internal sealed partial class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _watcher.Updated -= OnUpdated;
+        _watcher.Failed -= OnFailed;
         SavePlacement();
         base.OnFormClosing(e);
     }
@@ -151,6 +154,20 @@ internal sealed partial class MainForm : Form
                 // game was just hidden goes home too.
                 if (started || (_view.Page is Page.Game or Page.Session && !s.Games.Any(t => Same(t.Key, _view.GameKey))))
                     GoHome();
+                Invalidate();
+            });
+        }
+        catch (InvalidOperationException) { } // window closing
+    }
+
+    private void OnFailed(string problem)
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                _problem = problem;
                 Invalidate();
             });
         }
@@ -485,7 +502,7 @@ internal sealed partial class MainForm : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var res = Render(e.Graphics, ClientSize, _snap, _view, _icons.Get);
+        var res = Render(e.Graphics, ClientSize, _snap, _view, _icons.Get, _problem);
         _hits = res.Hits;
         _maxScroll = res.MaxScroll;
     }
@@ -495,14 +512,15 @@ internal sealed partial class MainForm : Form
     /// the right-click menu). Also used by "--preview" to draw to an image. A running game always
     /// shows the live view.
     /// </summary>
-    public static RenderResult Render(Graphics g, Size size, Snapshot? snap, ViewState? view = null, Func<string, Image?>? icons = null)
+    public static RenderResult Render(Graphics g, Size size, Snapshot? snap, ViewState? view = null, Func<string, Image?>? icons = null,
+        string? problem = null)
     {
         _iconLookup = icons;
-        try { return RenderPage(g, size, snap, view); }
+        try { return RenderPage(g, size, snap, view, problem); }
         finally { _iconLookup = null; }
     }
 
-    private static RenderResult RenderPage(Graphics g, Size size, Snapshot? snap, ViewState? view)
+    private static RenderResult RenderPage(Graphics g, Size size, Snapshot? snap, ViewState? view, string? problem)
     {
         var res = new RenderResult();
         view ??= new ViewState();
@@ -511,7 +529,12 @@ internal sealed partial class MainForm : Form
         float u = Math.Max(10f, Math.Min(size.Width / 18f, size.Height / 30f));
         var area = new RectangleF(u, u * 0.8f, size.Width - 2 * u, size.Height - 1.6f * u);
 
-        if (snap is null) { Line(g, "Starting…", u, Dim, area.X, area.Y, area.Width); return res; }
+        if (snap is null)
+        {
+            if (problem is null) Line(g, "Starting…", u, Dim, area.X, area.Y, area.Width);
+            else Para(g, problem, u * 0.7f, Amber, area.X, area.Y, area.Width);
+            return res;
+        }
         if (snap.Live) DrawLive(g, snap, area, u);
         else if (view.Page == Page.Game) DrawGame(g, snap, view, area, u, res);
         else if (view is { Page: Page.Session, Session: not null }) DrawSession(g, snap, view, area, u, res);
@@ -528,7 +551,11 @@ internal sealed partial class MainForm : Form
         DrawIcon(g, s.GameKey ?? "", s.GameName ?? "", new RectangleF(x, y, isz, isz));
         y += Line(g, s.GameName ?? "", u * 1.4f, Fg, x + isz + u * 0.45f, y, w - isz - u * 0.45f, bold: true);
         if (s.SessionStart is DateTime start)
-            y += Line(g, $"{Util.Elapsed(s.Latest.Time - start)}  ·  since {start:HH:mm}", u * 0.75f, Dim, x, y, w);
+        {
+            // Time played, not "now minus start": the clock can change during a session.
+            var played = s.SessionSeconds is double sec ? TimeSpan.FromSeconds(sec) : s.Latest.Time - start;
+            y += Line(g, $"{Util.Elapsed(played)}  ·  since {start:HH:mm}", u * 0.75f, Dim, x, y, w);
+        }
         y += u * 0.6f;
 
         var tiles = Tiles(s);
@@ -641,6 +668,16 @@ internal sealed partial class MainForm : Form
         var flags = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
                     (right ? TextFormatFlags.Right : center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left);
         TextRenderer.DrawText(g, text, font, new Rectangle((int)x, (int)y, (int)w, h), color, flags);
+        return h;
+    }
+
+    /// <summary>Draws text wrapped to the width, for a message longer than a line. Returns its height.</summary>
+    private static float Para(Graphics g, string text, float px, Color color, float x, float y, float w)
+    {
+        using var font = new Font("Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel);
+        var flags = TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+        int h = TextRenderer.MeasureText(g, text, font, new Size(Math.Max(1, (int)w), int.MaxValue), flags).Height;
+        TextRenderer.DrawText(g, text, font, new Rectangle((int)x, (int)y, Math.Max(1, (int)w), h), color, flags);
         return h;
     }
 

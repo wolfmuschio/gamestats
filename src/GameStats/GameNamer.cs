@@ -43,7 +43,7 @@ internal sealed partial class GameNamer
         {
             foreach (var g in ListLibraries())
                 if (Util.IsUnder(exePath, g.Folder)) return g.Name;
-            if (FromVersionInfo(exePath) is string vi) return vi;
+            if (Util.IsLocalPath(exePath) && FromVersionInfo(exePath) is string vi) return vi;
         }
         string fromExe = CleanExeName(exePath ?? processName);
         if (exePath is not null && GenericExeNames.Contains(fromExe) && FromFolders(exePath) is string folder) return folder;
@@ -89,13 +89,14 @@ internal sealed partial class GameNamer
     private static IEnumerable<LibraryGame> Steam()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-        if (key?.GetValue("SteamPath") is not string steamPath || steamPath.Length > 260) yield break;
+        // Local drives only: a network path here would make the folder checks below contact that server.
+        if (key?.GetValue("SteamPath") is not string steamPath || steamPath.Length > 260 || !Util.IsLocalPath(steamPath)) yield break;
         steamPath = Path.GetFullPath(steamPath);
 
         var libraries = new List<string> { steamPath };
         if (Util.ReadSmall(Path.Combine(steamPath, "steamapps", "libraryfolders.vdf")) is string vdf)
             foreach (var (k, v) in Vdf.Pairs(vdf))
-                if (k.Equals("path", StringComparison.OrdinalIgnoreCase) && v.Length <= 260 && Path.IsPathFullyQualified(v))
+                if (k.Equals("path", StringComparison.OrdinalIgnoreCase) && v.Length <= 260 && Util.IsLocalPath(v))
                     libraries.Add(Path.GetFullPath(v));
 
         foreach (string lib in libraries.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -132,7 +133,7 @@ internal sealed partial class GameNamer
                 if (doc.RootElement.TryGetProperty("InstallLocation", out var l) && l.ValueKind == JsonValueKind.String) location = l.GetString();
             }
             catch (JsonException) { continue; }
-            if (name is null || location is null || location.Length > 260 || !Path.IsPathFullyQualified(location)) continue;
+            if (name is null || location is null || location.Length > 260 || !Util.IsLocalPath(location)) continue;
             yield return new LibraryGame("Epic", name, location);
         }
     }
@@ -148,7 +149,7 @@ internal sealed partial class GameNamer
             using var k = games.OpenSubKey(id);
             string? name = Util.Clean(k?.GetValue("gameName") as string);
             string? path = k?.GetValue("path") as string;
-            if (name is null || path is null || path.Length > 260 || !Path.IsPathFullyQualified(path)) continue;
+            if (name is null || path is null || path.Length > 260 || !Util.IsLocalPath(path)) continue;
             yield return new LibraryGame("GOG", name, path);
         }
     }

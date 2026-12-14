@@ -23,6 +23,9 @@ internal sealed class Storage
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        // games.json is edited by hand: forgive a trailing comma or a comment.
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
     };
 
     private static readonly JsonSerializerOptions JsonIndented = new(Json) { WriteIndented = true };
@@ -68,8 +71,24 @@ internal sealed class Storage
         return list;
     }
 
-    public void AppendSummary(SessionSummary s) =>
-        File.AppendAllText(SummaryFile, JsonSerializer.Serialize(s, Json) + "\n", new UTF8Encoding(false));
+    /// <summary>
+    /// Adds one line to sessions.jsonl. If a crash or power cut left the file ending in half a line,
+    /// a new line is started first, so only that one broken line is skipped when the file is read
+    /// (and <see cref="RecoverOrphans"/> rebuilds its session from the readings).
+    /// </summary>
+    public void AppendSummary(SessionSummary s)
+    {
+        byte[] line = new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(s, Json) + "\n");
+        using var f = new FileStream(SummaryFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        if (f.Length > 0)
+        {
+            f.Seek(-1, SeekOrigin.End);
+            if (f.ReadByte() != '\n') f.WriteByte((byte)'\n');
+        }
+        f.Seek(0, SeekOrigin.End);
+        f.Write(line);
+        f.Flush(flushToDisk: true);
+    }
 
     /// <summary>
     /// After a crash or power cut a samples file has no summary. Rebuild it from the readings, or
@@ -97,9 +116,9 @@ internal sealed class Storage
                     catch (JsonException) { }
                 }
             }
-            catch (IOException e) { LogError(e); continue; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { LogError(e); continue; }
 
-            if (header is { Key.Length: > 0 } && stats.Last is DateTime end && (end - header.Start).TotalSeconds >= MinSessionSeconds)
+            if (header is { Key.Length: > 0 } && stats.Last is DateTime end && stats.PlayedSeconds(header.Start, end) >= MinSessionSeconds)
             {
                 header.Name = Util.Clean(header.Name) ?? "Unknown game";
                 var summary = stats.ToSummary(header, end, file);
@@ -162,16 +181,47 @@ internal sealed class Storage
 
     // ---- Small settings files
 
+    /// <summary>
+    /// Set by <see cref="LoadGames"/> when games.json exists but couldn't be used: what to tell the
+    /// owner. The file is kept as games.json.bad, because the next change made in the window writes
+    /// a new games.json.
+    /// </summary>
+    public string? GamesProblem { get; private set; }
+
     public GameSettings LoadGames()
     {
-        var g = Load<GameSettings>(GamesFile) ?? new GameSettings();
+        GamesProblem = null;
+        GameSettings? g = null;
+        if (File.Exists(GamesFile))
+        {
+            try
+            {
+                if (Util.ReadSmall(GamesFile) is not string text) throw new IOException("games.json is unreadable or too large.");
+                g = JsonSerializer.Deserialize<GameSettings>(text, Json);
+            }
+            catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+            {
+                LogError(e);
+                try { File.Copy(GamesFile, GamesFile + ".bad", overwrite: true); }
+                catch (Exception c) when (c is IOException or UnauthorizedAccessException) { LogError(c); }
+                GamesProblem = "games.json couldn't be read, so your renames and hidden programs aren't applied. " +
+                               "It was kept as games.json.bad: right-click, Open data folder.";
+            }
+        }
+        g ??= new GameSettings();
+
+        // A hand-edited file can hold nulls where lists belong.
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in g.Names)
-            if (Util.Clean(value) is string clean) names[key.ToLowerInvariant()] = clean;
+        if (g.Names is not null)
+            foreach (var (key, value) in g.Names)
+                if (Util.Clean(value) is string clean) names[key.ToLowerInvariant()] = clean;
         g.Names = names;
-        g.Ignore = g.Ignore.Select(s => s.ToLowerInvariant()).Distinct().ToList();
-        g.Always = g.Always.Select(s => s.ToLowerInvariant()).Distinct().ToList();
+        g.Ignore = Keys(g.Ignore);
+        g.Always = Keys(g.Always);
         return g;
+
+        static List<string> Keys(List<string>? list) =>
+            (list ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.ToLowerInvariant()).Distinct().ToList();
     }
 
     public void SaveGames(GameSettings g) => WriteAtomic(GamesFile, JsonSerializer.Serialize(g, JsonIndented));

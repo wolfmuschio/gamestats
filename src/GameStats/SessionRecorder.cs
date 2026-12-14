@@ -17,6 +17,9 @@ internal sealed partial class SessionRecorder : IDisposable
     public SessionHeader Header { get; }
     public string FilePath { get; }
 
+    /// <summary>Seconds played so far (see <see cref="SessionStats.PlayedSeconds"/>).</summary>
+    public double Played(DateTime now) => _stats.PlayedSeconds(Header.Start, now);
+
     private SessionRecorder(SessionHeader header, string path, StreamWriter writer)
     {
         Header = header;
@@ -51,7 +54,7 @@ internal sealed partial class SessionRecorder : IDisposable
     public SessionSummary? Finish(DateTime end)
     {
         Dispose();
-        if (_stats.Count == 0 || (end - Header.Start).TotalSeconds < Storage.MinSessionSeconds)
+        if (_stats.PlayedSeconds(Header.Start, end) < Storage.MinSessionSeconds)
         {
             Storage.TryDelete(FilePath);
             return null;
