@@ -74,6 +74,8 @@ internal static class Preview
         Save(idle, width, height, Path.Combine(folder, "idle.png"));
         Save(live, height, width, Path.Combine(folder, "live-landscape.png"));
         Save(idle, width, height, Path.Combine(folder, "game.png"), new ViewState(Page.Game, "a"));
+        Save(idle, width, height, Path.Combine(folder, "game-scrolled.png"), new ViewState(Page.Game, "a", Scroll: 3));
+        Save(idle, height, width, Path.Combine(folder, "game-scrolled-end.png"), new ViewState(Page.Game, "a", Scroll: 99));
         Save(idle, width, height, Path.Combine(folder, "session.png"), sessionView);
         Save(idle, width, height, Path.Combine(folder, "session-hover.png"), sessionView with { Hover = 0.27f });
         Save(idle, height, width, Path.Combine(folder, "session-landscape.png"), sessionView);
@@ -94,7 +96,7 @@ internal static class Preview
             using var icon = AppIcon.Draw(size);
             icon.Save(Path.Combine(folder, $"icon-{size}.png"), ImageFormat.Png);
         }
-        Console.WriteLine($"Wrote 19 previews to {folder}");
+        Console.WriteLine($"Wrote 21 previews to {folder}");
         return 0;
     }
 

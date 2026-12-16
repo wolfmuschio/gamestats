@@ -513,10 +513,37 @@ internal sealed partial class MainForm
 
     private static float MoreHeight(float u) => u * 0.1f + (int)Math.Ceiling(u * 0.5f * 1.35f);
 
+    /// <summary>
+    /// The line under a list that doesn't fit: which rows are showing, and an arrow for each way it can
+    /// scroll, e.g. "Showing 4–8 of 12 · ↑ 3 more above · ↓ 4 more below".
+    /// </summary>
     private static void More(Graphics g, int first, int count, int total, float u, float x, float y, float w)
     {
         if (count >= total) return;
-        Line(g, $"Showing {first + 1}–{first + count} of {total}  ·  scroll for more", u * 0.5f, Dim, x, y + u * 0.1f, w);
+        float px = u * 0.5f, ty = y + u * 0.1f, cx = x, right = x + w;
+        float wide = px * 0.55f, narrow = px * 0.27f; // about two spaces, and one
+
+        void Part(string text, Color color, float after)
+        {
+            if (cx >= right) return;
+            Line(g, text, px, color, cx, ty, right - cx);
+            cx += TextWidth(g, text, px, false) + after;
+        }
+
+        Part($"Showing {first + 1}–{first + count} of {total}", Dim, wide);
+        int above = first, below = total - first - count;
+        if (above > 0)
+        {
+            Part("·", Dim, wide);
+            Part("↑", Fg, narrow);
+            Part($"{above} more above", Dim, wide);
+        }
+        if (below > 0)
+        {
+            Part("·", Dim, wide);
+            Part("↓", Fg, narrow);
+            Part($"{below} more below", Dim, wide);
+        }
     }
 
     /// <summary>A round number at or above v, for a chart's top line.</summary>
