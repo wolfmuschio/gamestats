@@ -174,9 +174,15 @@ internal static class SelfTest
         Check(GameWatcher.SetMember(list, "c:\\games\\A.exe", false) && list.Count == 1, "removing ignores case");
 
         // Lists that scroll, and chart scales
-        Check(MainForm.ListWindow(5, 10, 3, out int max0) == (0, 5) && max0 == 0, "a short list doesn't scroll");
-        Check(MainForm.ListWindow(20, 6, 0, out int max1) == (0, 5) && max1 == 15, "a long list keeps a row for \"scroll for more\"");
-        Check(MainForm.ListWindow(20, 6, 99, out _) == (15, 5), "scrolling stops at the end");
+        // Rows 100 tall including a 20 gap below each; the "scroll for more" line is 40.
+        Check(MainForm.ListWindow(5, 1000, 100, 20, 40, 3, out int max0) == (0, 5) && max0 == 0, "a short list doesn't scroll");
+        Check(MainForm.ListWindow(7, 680, 100, 20, 40, 0, out int max7) == (0, 7) && max7 == 0,
+            "the last row's gap isn't needed, so 7 rows fit in 680");
+        Check(MainForm.ListWindow(20, 600, 100, 20, 40, 0, out int max1) == (0, 5) && max1 == 15,
+            "a long list makes room for \"scroll for more\"");
+        Check(MainForm.ListWindow(20, 650, 100, 20, 40, 0, out _) == (0, 6),
+            "\"scroll for more\" takes its own height, not a whole row");
+        Check(MainForm.ListWindow(20, 600, 100, 20, 40, 99, out _) == (15, 5), "scrolling stops at the end");
         Check(MainForm.NiceMax(147) == 150 && MainForm.NiceMax(61) == 80 && MainForm.NiceMax(0) == 1, "chart tops are round numbers");
 
         // Session statistics

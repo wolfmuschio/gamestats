@@ -67,7 +67,7 @@ internal sealed partial class MainForm
             if (s.Games.Count >= 2) Link(g, "Compare games  ›", u * 0.55f, x + w, y - u * 0.04f, res, HitKind.Compare, right: true);
             y += lh + u * 0.3f;
             float rowH = u * (0.8f + 0.5f) * 1.35f + u * 0.35f;
-            var (first, count) = Window(s.Games.Count, (int)((bottom - y) / rowH), v.Scroll, res);
+            var (first, count) = Window(s.Games.Count, bottom - y, rowH, u * 0.35f, u, v.Scroll, res);
             for (int i = first; i < first + count; i++)
             {
                 var game = s.Games[i];
@@ -133,7 +133,7 @@ internal sealed partial class MainForm
         var sessions = (s.History ?? []).Where(h => Same(h.Key, game.Key)).ToList();
         y += Line(g, "SESSIONS", u * 0.48f, Dim, x, y, w) + u * 0.3f;
         float rowH = u * (0.7f + 0.5f) * 1.35f + u * 0.35f;
-        var (first, count) = Window(sessions.Count, (int)((a.Bottom - y) / rowH), v.Scroll, res);
+        var (first, count) = Window(sessions.Count, a.Bottom - y, rowH, u * 0.35f, u, v.Scroll, res);
         for (int i = first; i < first + count; i++)
         {
             var ses = sessions[i];
@@ -410,7 +410,7 @@ internal sealed partial class MainForm
 
         float nameH = u * 0.75f * 1.35f, barH = Math.Max(4f, u * 0.3f), subH = u * 0.45f * 1.35f;
         float rowH = nameH + u * 0.12f + barH + u * 0.1f + subH + u * 0.5f;
-        var (first, count) = Window(rows.Count, (int)((a.Bottom - y) / rowH), v.Scroll, res);
+        var (first, count) = Window(rows.Count, a.Bottom - y, rowH, u * 0.5f, u, v.Scroll, res);
         for (int i = first; i < first + count; i++)
         {
             var (game, value) = rows[i];
@@ -488,22 +488,30 @@ internal sealed partial class MainForm
         return h;
     }
 
-    /// <summary>Which rows of a list to draw, given room for <paramref name="fit"/> and the scroll position.</summary>
-    internal static (int First, int Count) ListWindow(int total, int fit, int scroll, out int maxScroll)
+    /// <summary>
+    /// Which rows of a list to draw, given the room for it and the scroll position. Each row is
+    /// <paramref name="rowH"/> tall including the <paramref name="gap"/> below it, which the last row doesn't need.
+    /// A list that doesn't fit gives up only the height of the "scroll for more" line (<paramref name="moreH"/>).
+    /// </summary>
+    internal static (int First, int Count) ListWindow(int total, float room, float rowH, float gap, float moreH,
+        int scroll, out int maxScroll)
     {
-        fit = Math.Max(1, fit);
+        int Fit(float space) => rowH > 0 ? Math.Max(1, (int)((space + gap) / rowH + 0.001f)) : 1;
+        int fit = Fit(room);
         if (total <= fit) { maxScroll = 0; return (0, total); }
-        fit = Math.Max(1, fit - 1); // keep a row for the "scroll for more" line
+        fit = Fit(room - moreH);
         maxScroll = total - fit;
         return (Math.Clamp(scroll, 0, maxScroll), fit);
     }
 
-    private static (int First, int Count) Window(int total, int fit, int scroll, RenderResult res)
+    private static (int First, int Count) Window(int total, float room, float rowH, float gap, float u, int scroll, RenderResult res)
     {
-        var w = ListWindow(total, fit, scroll, out int max);
+        var w = ListWindow(total, room, rowH, gap, MoreHeight(u), scroll, out int max);
         res.MaxScroll = max;
         return w;
     }
+
+    private static float MoreHeight(float u) => u * 0.1f + (int)Math.Ceiling(u * 0.5f * 1.35f);
 
     private static void More(Graphics g, int first, int count, int total, float u, float x, float y, float w)
     {
