@@ -85,6 +85,10 @@ owner adds it; it needs admin).
 ## 7. Reliability while gaming
 
 - **Low overhead:** query NVML in-process; don't start a process per sample.
+- **Survives a GPU reset or driver update.** After one, the old NVML connection can stop giving
+  some readings while others carry on. If a reading this GPU has given before is missing for
+  10 seconds in a row, reconnect; if that doesn't bring it back, wait twice as long before each
+  try, up to about 5 minutes.
 - **Crash-safe:** samples and session summaries are appended a line at a time, and settings are
   written to a temporary file and renamed. A line cut short by a crash or power cut is skipped,
   the next one starts on a new line, and a session with no summary is rebuilt from its samples.

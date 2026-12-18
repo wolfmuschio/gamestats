@@ -185,6 +185,31 @@ internal static class SelfTest
         Check(MainForm.ListWindow(20, 600, 100, 20, 40, 99, out _) == (15, 5), "scrolling stops at the end");
         Check(MainForm.NiceMax(147) == 150 && MainForm.NiceMax(61) == 80 && MainForm.NiceMax(0) == 1, "chart tops are round numbers");
 
+        // Reconnecting to the GPU driver when readings go missing
+        {
+            const int all = NvmlHealth.Load | NvmlHealth.Temp | NvmlHealth.Power | NvmlHealth.Clock | NvmlHealth.Vram;
+            const int noLoadOrPower = all & ~NvmlHealth.Load & ~NvmlHealth.Power;
+            // How many readings in a row with only `present` until it says to reconnect (0: not within `limit`).
+            static int Until(NvmlHealth h, int present, int limit = 1000)
+            {
+                for (int i = 1; i <= limit; i++) if (h.Next(present)) return i;
+                return 0;
+            }
+
+            var never = new NvmlHealth();
+            Check(Until(never, noLoadOrPower) == 0, "readings this GPU never gave don't cause reconnects");
+
+            var h = new NvmlHealth();
+            h.Next(all);
+            Check(Until(h, noLoadOrPower) == 10, "load and power missing for 10 s reconnects, though temperature still works");
+            Check(Until(h, noLoadOrPower) == 20 && Until(h, noLoadOrPower) == 40, "if that doesn't help, the wait doubles");
+            int last = 0;
+            for (int i = 0; i < 6; i++) last = Until(h, noLoadOrPower);
+            Check(last == NvmlHealth.MaxWait, "the wait stops at about 5 minutes");
+            h.Next(all);
+            Check(Until(h, 0) == 10, "once readings are back, the next problem waits 10 s again");
+        }
+
         // Session statistics
         var st = new SessionStats();
         st.Add(new SampleLine { T = DateTime.Today, Gpu = 50, Temp = null });

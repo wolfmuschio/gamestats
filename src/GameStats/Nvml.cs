@@ -31,7 +31,7 @@ internal sealed class Nvml : IDisposable
     public readonly record struct Reading(double? Load, double? Temp, double? PowerW, double? ClockMhz, double? VramUsedMb);
 
     private IntPtr _device;
-    private int _failedReads;
+    private readonly NvmlHealth _health = new();
 
     public string? Name { get; private set; }
     public double? PowerLimitW { get; private set; }
@@ -79,14 +79,16 @@ internal sealed class Nvml : IDisposable
         }
         catch (EntryPointNotFoundException) { }
 
-        // After a driver update or GPU reset the old handle stops working: reconnect.
-        if (load is null && temp is null && ++_failedReads >= 10)
+        // After a driver update or GPU reset the old connection can stop giving some readings
+        // while others carry on (load and power stopped, temperature didn't): reconnect.
+        int present = (load is null ? 0 : NvmlHealth.Load) | (temp is null ? 0 : NvmlHealth.Temp) |
+                      (power is null ? 0 : NvmlHealth.Power) | (clock is null ? 0 : NvmlHealth.Clock) |
+                      (vram is null ? 0 : NvmlHealth.Vram);
+        if (_health.Next(present))
         {
-            _failedReads = 0;
-            try { nvmlShutdown(); } catch (DllNotFoundException) { }
+            try { nvmlShutdown(); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
             Init();
         }
-        else if (load is not null) _failedReads = 0;
 
         return new Reading(load, temp, power, clock, vram);
     }
@@ -94,5 +96,31 @@ internal sealed class Nvml : IDisposable
     public void Dispose()
     {
         try { nvmlShutdown(); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
+    }
+}
+
+/// <summary>
+/// Decides when to reconnect to the driver. Only readings this GPU has given before count, so a
+/// card that never reports power doesn't cause reconnects. When one of them goes missing for
+/// <see cref="FirstWait"/> readings in a row it's time to reconnect; if that doesn't bring it back,
+/// the wait doubles each time, up to <see cref="MaxWait"/> (about 5 minutes at one reading a second).
+/// </summary>
+internal sealed class NvmlHealth
+{
+    public const int Load = 1, Temp = 2, Power = 4, Clock = 8, Vram = 16;
+    public const int FirstWait = 10, MaxWait = 300;
+
+    private int _known, _missed, _wait = FirstWait;
+
+    /// <param name="present">The readings given this time, as flags.</param>
+    /// <returns>True when it's time to reconnect.</returns>
+    public bool Next(int present)
+    {
+        _known |= present;
+        if ((present & _known) == _known) { _missed = 0; _wait = FirstWait; return false; }
+        if (++_missed < _wait) return false;
+        _missed = 0;
+        _wait = Math.Min(_wait * 2, MaxWait);
+        return true;
     }
 }
