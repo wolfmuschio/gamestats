@@ -165,7 +165,10 @@ internal sealed class GameSettings
 /// <summary>settings.json: the owner's choices from the menu.</summary>
 internal sealed class AppSettings
 {
-    /// <summary>True: minimising hides the window to the system tray. False: it stays in the taskbar.</summary>
+    /// <summary>
+    /// True: minimising or closing the window hides it to the system tray.
+    /// False: minimising keeps it in the taskbar, and closing quits.
+    /// </summary>
     public bool MinimiseToTray { get; set; }
 }
 

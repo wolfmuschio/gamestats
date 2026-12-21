@@ -61,7 +61,8 @@ See [SECURITY-DESIGN.md](SECURITY-DESIGN.md) for the full set of rules the code 
 
 This builds, runs the built-in self-test, and publishes to `app\` (not committed). Then run
 `app\gamestats.exe`. On first start it fills your second screen, if you have one; after that it
-remembers where you put it. Close the window to quit.
+remembers where you put it. To quit, close the window, or right-click it and choose **Quit
+gamestats**.
 
 Mouse back button, Esc or Backspace go back a page. A game starting always switches the window to
 its live view.
@@ -73,7 +74,7 @@ The right-click menu also has:
   it. `gamestats.exe --startup on` or `--startup off` does the same from a terminal.
 - **When minimised:** keep it in the taskbar (the default), or hide it in the system tray. In tray
   mode a gamestats icon stays in the tray: click it to bring the window back, right-click it to
-  quit.
+  quit. Closing the window hides it there too, so games are still recorded.
 
 ## Setting up frame rate
 

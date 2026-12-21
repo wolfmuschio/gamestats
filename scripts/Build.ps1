@@ -21,7 +21,7 @@ $env:DOTNET_NOLOGO = '1'
 $project = Join-Path $PSScriptRoot '..\src\GameStats\GameStats.csproj'
 
 if (Get-Process -Name gamestats -ErrorAction SilentlyContinue) {
-    throw 'gamestats is running. Close it first (its window, or right-click it in the taskbar), then build again.'
+    throw 'gamestats is running. Close it first (right-click its window or its tray icon and choose Quit), then build again.'
 }
 
 dotnet build $project -c Release

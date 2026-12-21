@@ -318,6 +318,11 @@ internal static class SelfTest
             storage.AppendSummary(a!);
             Check(storage.LoadSummaries().Count == kept + 1, "a summary cut short by a crash costs only its own line");
 
+            Check(MainForm.ClosingHides(0x0112, 0xF060, true) && MainForm.ClosingHides(0x0112, 0xF063, true),
+                "in tray mode the X button hides the window");
+            Check(!MainForm.ClosingHides(0x0112, 0xF060, false), "in taskbar mode the X button quits");
+            Check(!MainForm.ClosingHides(0x0010, 0, true) && !MainForm.ClosingHides(0x0112, 0xF020, true),
+                "another program asking it to close, or minimising, isn't taken for the X button");
             Check(!storage.LoadSettings().MinimiseToTray, "minimise to taskbar by default");
             storage.SaveSettings(new AppSettings { MinimiseToTray = true });
             Check(storage.LoadSettings().MinimiseToTray, "settings.json round trip");

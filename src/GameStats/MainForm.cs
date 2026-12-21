@@ -73,9 +73,11 @@ internal sealed partial class MainForm : Form
         menu.Items.Add(new ToolStripSeparator());
         _startup = new ToolStripMenuItem("Start when I sign in", null, (_, _) => ToggleStartup());
         _toTaskbar = new ToolStripMenuItem("Keep in the taskbar", null, (_, _) => SetMinimiseToTray(false));
-        _toTray = new ToolStripMenuItem("Hide in the system tray", null, (_, _) => SetMinimiseToTray(true));
+        _toTray = new ToolStripMenuItem("Hide in the system tray (closing hides it too)", null, (_, _) => SetMinimiseToTray(true));
         menu.Items.Add(_startup);
         menu.Items.Add(new ToolStripMenuItem("When minimised", null, [_toTaskbar, _toTray]));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Quit gamestats", null, (_, _) => Close()));
 
         _settings = st.LoadSettings();
         Icon = AppIcon.Create(64);
@@ -245,7 +247,28 @@ internal sealed partial class MainForm : Form
         if (!toTray && !Visible) RestoreFromTray();
     }
 
-    // ---- Minimising
+    // ---- Minimising and closing
+
+    /// <summary>
+    /// In tray mode the X button, Alt+F4 and the taskbar's Close hide the window, so recording carries
+    /// on. They all arrive as SC_CLOSE. Quit in the menus, other programs asking the window to close
+    /// (WM_CLOSE) and signing out still close it for good.
+    /// </summary>
+    protected override void WndProc(ref Message m)
+    {
+        if (ClosingHides(m.Msg, m.WParam, _settings?.MinimiseToTray ?? false))
+        {
+            Hide(); // the tray icon brings it back
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    internal static bool ClosingHides(int msg, nint wParam, bool toTray)
+    {
+        const int WM_SYSCOMMAND = 0x0112, SC_CLOSE = 0xF060;
+        return toTray && msg == WM_SYSCOMMAND && (wParam & 0xFFF0) == SC_CLOSE; // Windows uses the low 4 bits itself
+    }
 
     protected override void OnResize(EventArgs e)
     {
