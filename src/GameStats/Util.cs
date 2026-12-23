@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -7,6 +8,18 @@ namespace GameStats;
 internal static partial class Util
 {
     public const int MaxName = 80;
+
+    /// <summary>The version and the commit this copy was built from, for "--version" and bug reports.</summary>
+    public static string AppVersion =>
+        VersionText(typeof(Util).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    /// <summary>"0.1.0+(commit id)", as the build writes it, made readable. The commit is missing if git wasn't there.</summary>
+    internal static string VersionText(string? informational)
+    {
+        string[] parts = (informational ?? "").Split('+', 2);
+        if (parts[0].Length == 0) return "(unknown version)";
+        return parts.Length == 2 && parts[1].Length >= 7 ? $"{parts[0]} (commit {parts[1][..7]})" : parts[0];
+    }
 
     /// <summary>Now, to the second (keeps the files small and readable).</summary>
     public static DateTime Now()

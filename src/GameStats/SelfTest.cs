@@ -50,6 +50,10 @@ internal static class SelfTest
         Check(!Util.IsUnder(@"C:\Games\Foo\..\Bar\a.exe", @"C:\Games\Foo"), "\"..\" can't escape the folder");
         Check(!Util.IsUnder("C:\\Games\\\0bad", @"C:\Games"), "malformed paths are never inside");
 
+        // Version text
+        Check(Util.VersionText("1.2.3+0123456789abcdef") == "1.2.3 (commit 0123456)" && Util.VersionText("1.2.3") == "1.2.3" &&
+              Util.VersionText(null) == "(unknown version)", "the version names its commit when the build recorded one");
+
         // Start at sign-in
         Check(Startup.CommandFor(@"C:\Program Files\gamestats\gamestats.exe") == "\"C:\\Program Files\\gamestats\\gamestats.exe\"",
             "startup command is quoted, so paths with spaces work");

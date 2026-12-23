@@ -12,6 +12,14 @@ Read [SECURITY-DESIGN.md](SECURITY-DESIGN.md) before changing code; every change
   (portrait) and 2560x1440.
 - Start the published app through `explorer.exe`, not from a shell, so it outlives the session.
 
+## Releasing
+
+- Bump `<Version>` in `src\GameStats\GameStats.csproj`, add `docs\releases\vX.Y.Z.md`, and commit.
+  Pushing the tag `vX.Y.Z` makes GitHub build the zip and open a **draft** release, which the
+  owner publishes. Pushing a tag needs the owner's say-so, like any push.
+- "Run workflow" on the Actions page is a rehearsal: it builds the zip and releases nothing.
+- Never attach a file built on a PC to a release, and don't bundle .NET or PresentMon.
+
 ## It's public
 
 This repository is public: every commit is published the moment it's pushed, and can't be

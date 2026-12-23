@@ -4,8 +4,7 @@ A small Windows app that sits on a second screen and shows a simple, readable se
 performance stats while you play, then keeps a history of each session, game by game.
 
 **Status:** a personal project, shared as is. It works day to day on the author's PC (Windows 11,
-an NVIDIA card); other setups are untested. There are no released builds: you build it from
-source.
+an NVIDIA card); other setups are untested.
 
 <p>
   <img src="docs/live.png" width="270" alt="Live view while a game runs: frame rate, GPU load, temperature, power, graphics memory, CPU, memory and GPU clock, each with a small trend line">
@@ -49,18 +48,67 @@ See [SECURITY-DESIGN.md](SECURITY-DESIGN.md) for the full set of rules the code 
 
 - Windows 11 and an NVIDIA GPU (other vendors may come later). GPU readings come from the NVIDIA
   driver's own monitoring library, which the driver installs.
-- The .NET 10 Desktop Runtime to run it; the .NET 10 SDK to build it.
+- Microsoft's .NET 10 Desktop Runtime.
 - Frame rate uses Intel's open-source PresentMon console tool (optional; everything else works
   without it). See "Setting up frame rate" below.
 
-## Building and running
+## Getting it
+
+1. **Download** `gamestats-<version>-win-x64.zip` from the
+   [latest release](https://github.com/wolfmuschio/gamestats/releases/latest) and unzip it into a
+   folder of your own that can stay put. There is no installer; the app is one small exe. Don't
+   use Program Files: gamestats keeps your history in a `data` folder beside the exe, and it can't
+   write there.
+2. **Install Microsoft's .NET 10 Desktop Runtime** (x64) if you don't have it. It isn't bundled,
+   so that you get it [from Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0) and not
+   from here. If it's missing, Windows offers the download when you start the app.
+3. **Run `gamestats.exe`.** For frame rate, see "Setting up frame rate" below.
+
+**The exe isn't signed.** Signing costs money every year and this is a free hobby project. So the
+first time you run it, Windows shows "Windows protected your PC"; choose "More info", then "Run
+anyway". If Smart App Control is on, Windows may block the app outright, and it has no exception for
+a single app. Some antivirus tools are also wary of unsigned downloads.
+
+**To update,** quit gamestats and replace `gamestats.exe` with the new one. Leave the `data` and
+`tools` folders where they are. gamestats never checks for updates itself (it uses no network).
+
+**To remove it,** untick **Start when I sign in** in its right-click menu, quit it, and delete the
+folder. That deletes your history too, so copy `data` somewhere first if you want to keep it.
+
+### Checking the download
+
+The exe is built by GitHub from the public source, not on anyone's PC. The
+[build recipe](.github/workflows/release.yml) is in the repository, and each release names the
+commit it was built from. Two checks, if you want them:
+
+- **The file is the one that was released.** This prints the zip's SHA-256, which should match
+  the `.sha256` file beside it on the release page:
+
+  ```powershell
+  Get-FileHash .\gamestats-0.1.0-win-x64.zip -Algorithm SHA256
+  ```
+
+- **GitHub built it from this repository.** With the [GitHub CLI](https://cli.github.com)
+  installed:
+
+  ```powershell
+  gh attestation verify .\gamestats-0.1.0-win-x64.zip --repo wolfmuschio/gamestats
+  ```
+
+### Building it yourself
+
+With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
 
 ```powershell
 .\scripts\Build.ps1
 ```
 
 This builds, runs the built-in self-test, and publishes to `app\` (not committed). Then run
-`app\gamestats.exe`. On first start it fills your second screen, if you have one; after that it
+`app\gamestats.exe`.
+
+## Using it
+
+On first start it fills your second screen, if you have one; after that it
 remembers where you put it. To quit, close the window, or right-click it and choose **Quit
 gamestats**.
 
@@ -78,10 +126,14 @@ The right-click menu also has:
 
 ## Setting up frame rate
 
-1. Get PresentMon (the pinned version, checked against its SHA-256 and Intel's signature):
-   ```powershell
-   .\scripts\Get-PresentMon.ps1
-   ```
+1. Download
+   [`PresentMon-2.6.1-x64.exe`](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1) from
+   Intel's own release page, and put it in a folder called `tools` beside `gamestats.exe`. It has to
+   be that version: gamestats checks the file against a known SHA-256 every time, and won't run
+   anything else.
+
+   If you build gamestats yourself, `.\scripts\Get-PresentMon.ps1` does this for you, and checks
+   Intel's signature too.
 2. Once, in an **admin** PowerShell, add your account to the built-in "Performance Log Users"
    group, which lets it read Windows' frame events without admin rights. Then sign out and back in.
    ```powershell
@@ -150,6 +202,7 @@ These print to the terminal they're typed in. gamestats is a window program, so 
 doesn't wait for it: the output arrives just after the next prompt. To have PowerShell wait, add
 `| Out-Host` to the command.
 
+- `gamestats.exe --version` prints the version and the commit it was built from.
 - `gamestats.exe --selftest` runs the built-in checks and prints the results.
 - `gamestats.exe --diagnose` prints what the app can see right now: GPU readings, the busiest 3D
   processes, the foreground window, your screens, the games found in launcher records, and where each tracked game's icon comes from.
@@ -162,9 +215,10 @@ MIT; see [LICENSE](LICENSE). To report a security problem, see [SECURITY.md](SEC
 
 ## Third-party software
 
-- **PresentMon** (Intel, MIT licence) is optional and isn't included here:
-  `scripts\Get-PresentMon.ps1` downloads a pinned release from Intel's GitHub and checks it.
+- **PresentMon** (Intel, MIT licence) is optional and isn't included, here or in the download: you
+  get it from Intel's GitHub, and gamestats checks it's the version it expects.
   Its licence is in the [PresentMon repository](https://github.com/GameTechDev/PresentMon).
+- **.NET** (Microsoft) isn't included either; you install it from Microsoft.
 - Everything else is the .NET standard library and Windows' own APIs. There are no packages.
 
 gamestats is an independent project, not affiliated with or endorsed by NVIDIA, Intel, Microsoft,

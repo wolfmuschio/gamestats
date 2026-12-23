@@ -35,6 +35,14 @@ stop and decide that on purpose, and record the decision here.
     hash and the Intel signature both check out. The app re-checks the hash before every run.
   - It runs only during a game session, for that game's process id, as the owner (never elevated),
     and is stopped with its own `--terminate_existing_session` so no trace session is left behind.
+- **Ask for as little trust as possible in a download.** Releases are built by GitHub from the
+  public commit (`.github/workflows/release.yml`), never on the owner's PC, and carry a checksum
+  and a record of where they were built. The recipe uses only GitHub's own actions, each pinned to
+  an exact commit.
+  - **.NET and PresentMon aren't bundled.** People get them from Microsoft and Intel, so they
+    don't have to trust a copy from here, and Microsoft's security fixes don't wait for a new
+    gamestats release.
+  - The exe is unsigned, and the README says so plainly.
 - **Load system DLLs from System32 only** (e.g. `nvml.dll`). The DLL search path is limited to
   System32 at startup, so a file planted next to the exe, in the current folder or on `PATH`
   can't be loaded instead.

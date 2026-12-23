@@ -12,7 +12,7 @@ internal static class Diagnose
     public static int Run(string dataDir)
     {
         var o = new StringBuilder();
-        o.AppendLine($"gamestats diagnose, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        o.AppendLine($"gamestats {Util.AppVersion} diagnose, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         o.AppendLine($"Data folder: {dataDir}");
 
         using (var s = new Sampler())

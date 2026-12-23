@@ -1,0 +1,99 @@
+# Builds the download from the public source, so nobody has to trust a file built on someone's PC.
+#
+# Pushing a version tag (v0.1.0) runs the self-tests, builds the exe, zips it with a SHA-256
+# checksum, records which commit and which run produced it, and opens a DRAFT release holding the
+# files. A person publishes the draft.
+#
+# "Run workflow" on the Actions page does everything up to the zip and stops, as a rehearsal.
+#
+# Only GitHub's own actions are used, each pinned to an exact commit.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write      # to create the draft release
+      id-token: write      # to sign the record of where the zip was built
+      attestations: write  # to store that record
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROJECT: src/GameStats/GameStats.csproj
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read the version, and check a tag matches it
+        id: version
+        run: |
+          $version = "$(([xml](Get-Content $env:PROJECT)).Project.PropertyGroup.Version)".Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "GameStats.csproj has no plain version number." }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag is $env:GITHUB_REF_NAME but GameStats.csproj says $version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "zip=gamestats-$version-win-x64.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        run: |
+          dotnet build $env:PROJECT -c Release
+          if ($LASTEXITCODE -ne 0) { throw "The build failed." }
+
+      - name: Self-tests
+        run: |
+          dotnet src/GameStats/bin/Release/net10.0-windows/gamestats.dll --selftest
+          if ($LASTEXITCODE -ne 0) { throw "The self-tests failed." }
+
+      # One small exe. .NET isn't bundled (SECURITY-DESIGN.md 3).
+      - name: Build the exe for the download
+        run: |
+          dotnet publish $env:PROJECT -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
+          if ($LASTEXITCODE -ne 0) { throw "The publish step failed." }
+
+      - name: Zip it and write the checksum
+        env:
+          ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          New-Item -ItemType Directory release, release/gamestats | Out-Null
+          Copy-Item publish/gamestats.exe, LICENSE, README.md, SECURITY.md, SECURITY-DESIGN.md release/gamestats
+          Compress-Archive -Path release/gamestats/* -DestinationPath "release/$env:ZIP"
+          $hash = (Get-FileHash "release/$env:ZIP" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:ZIP" | Out-File "release/$env:ZIP.sha256" -Encoding ascii
+          Get-ChildItem release/gamestats | Format-Table Name, Length
+          Get-Content "release/$env:ZIP.sha256"
+
+      - name: Record where the zip was built
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/${{ steps.version.outputs.zip }}
+
+      - name: Open a draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          $notes = "docs/releases/$env:GITHUB_REF_NAME.md"
+          if (-not (Test-Path $notes)) { throw "There are no release notes at $notes." }
+          gh release create $env:GITHUB_REF_NAME "release/$env:ZIP" "release/$env:ZIP.sha256" --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title "gamestats $env:GITHUB_REF_NAME" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { throw "The release couldn't be created." }
