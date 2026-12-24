@@ -209,6 +209,8 @@ doesn't wait for it: the output arrives just after the next prompt. To have Powe
 - `gamestats.exe --preview <folder> [width height]` draws the live and idle views with made-up
   data to PNG files, to check the layout without a game running.
 
+Built with help from Claude (Anthropic).
+
 ## Licence
 
 MIT; see [LICENSE](LICENSE). To report a security problem, see [SECURITY.md](SECURITY.md).
