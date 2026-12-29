@@ -85,14 +85,14 @@ commit it was built from. Two checks, if you want them:
   the `.sha256` file beside it on the release page:
 
   ```powershell
-  Get-FileHash .\gamestats-0.1.0-win-x64.zip -Algorithm SHA256
+  Get-FileHash .\gamestats-0.1.1-win-x64.zip -Algorithm SHA256
   ```
 
 - **GitHub built it from this repository.** With the [GitHub CLI](https://cli.github.com)
   installed:
 
   ```powershell
-  gh attestation verify .\gamestats-0.1.0-win-x64.zip --repo wolfmuschio/gamestats
+  gh attestation verify .\gamestats-0.1.1-win-x64.zip --repo wolfmuschio/gamestats
   ```
 
 ### Building it yourself
