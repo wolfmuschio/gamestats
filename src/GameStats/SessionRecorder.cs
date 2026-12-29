@@ -38,7 +38,7 @@ internal sealed partial class SessionRecorder : IDisposable
 
         var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-        var header = new SessionHeader { Key = key, Name = name, Exe = exe, Start = start };
+        var header = new SessionHeader { Version = SessionHeader.CurrentVersion, Key = key, Name = name, Exe = exe, Start = start };
         writer.WriteLine(JsonSerializer.Serialize(header, Storage.Json));
         return new SessionRecorder(header, path, writer);
     }

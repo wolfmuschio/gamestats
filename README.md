@@ -160,7 +160,7 @@ Everything lives in `data\` next to the exe:
 | File | What it holds |
 |---|---|
 | `sessions.jsonl` | One summary line per session: game, times, averages and maximums. Kept. |
-| `sessions\*.jsonl` | Per-second readings for each session. Deleted after 180 days. |
+| `sessions\*.jsonl` | Per-second readings for each session. Deleted after 180 days. The first line names the game and gives the format's `version`; older files have no version and are version 1. |
 | `games.json` | Your corrections (below). |
 | `window.json` | Where the window was. |
 | `settings.json` | Menu choices, such as minimising to the tray. |

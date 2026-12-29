@@ -262,6 +262,12 @@ internal static class SelfTest
             for (int i = 0; i < 70; i++) rec.Add(new Sample(t0.AddSeconds(i), 90, 70, 300, 2700, 8000, 30, 20000), 88);
             var a = rec.Finish(t0.AddSeconds(70));
             Check(a is { Samples: 70, Seconds: 70, GpuAvg: 90, Game3dAvg: 88 }, "a finished session is summarised");
+            {
+                string first = File.ReadLines(rec.FilePath).First();
+                Check(first.StartsWith("{\"type\":\"start\",\"version\":1,", StringComparison.Ordinal), "a session file's first line says which format version it is");
+                Check(System.Text.Json.JsonSerializer.Deserialize<SessionHeader>(first, Storage.Json)!.FormatVersion() == 1, "and the version reads back");
+                Check(System.Text.Json.JsonSerializer.Deserialize<SessionHeader>("{\"type\":\"start\",\"key\":\"k\",\"name\":\"n\"}", Storage.Json)!.FormatVersion() == 1, "a file from before versions were written counts as version 1");
+            }
             storage.AppendSummary(a!);
 
             var shortRec = SessionRecorder.Begin(storage, "k2", "Short", null, t0);

@@ -91,7 +91,21 @@ internal sealed record HitArea(RectangleF Rect, string Key, string Name, HitKind
 /// <summary>First line of a session's samples file.</summary>
 internal sealed class SessionHeader
 {
+    /// <summary>
+    /// The version of the samples file's format, written as "version" so that anything reading
+    /// these files can tell what it has. Raise it when a line's fields change meaning or a new
+    /// kind of line is added; adding an optional reading doesn't need it.
+    /// </summary>
+    public const int CurrentVersion = 1;
+
     public string Type { get; set; } = "start";
+
+    /// <summary>Missing in files written before the version was recorded; those are version 1.</summary>
+    public int? Version { get; set; }
+
+    /// <summary>The format version of a file with this header.</summary>
+    public int FormatVersion() => Version ?? 1;
+
     public string Key { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Exe { get; set; }
